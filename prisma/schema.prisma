@@ -1,0 +1,160 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum EstadoEmpresa {
+  activa
+  suspendida
+  inactiva
+}
+
+enum TipoDispositivo {
+  receptor
+  vendedor
+  supervisor
+}
+
+enum EstadoVenta {
+  pendiente
+  pagada
+  cancelada
+}
+
+model Empresa {
+  id            Int           @id @default(autoincrement())
+  nombre        String        @db.VarChar(255)
+  telefono      String?       @db.VarChar(20)
+  estado        EstadoEmpresa @default(activa)
+  fechaRegistro DateTime      @default(now()) @map("fecha_registro")
+
+  licencias      Licencia[]
+  sucursales     Sucursal[]
+  dispositivos   Dispositivo[]
+  ventas         Venta[]
+  notificaciones NotificacionDetectada[]
+  eventos        Evento[]
+
+  @@map("empresas")
+}
+
+model Licencia {
+  id              Int      @id @default(autoincrement())
+  empresaId       Int      @map("empresa_id")
+  codigo          String   @unique @db.VarChar(50)
+  fechaInicio     DateTime @map("fecha_inicio")
+  fechaFin        DateTime @map("fecha_fin")
+  activa          Boolean  @default(true)
+  maxDispositivos Int      @default(5) @map("max_dispositivos")
+
+  empresa      Empresa       @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  dispositivos Dispositivo[]
+
+  @@index([empresaId])
+  @@map("licencias")
+}
+
+model Sucursal {
+  id        Int     @id @default(autoincrement())
+  empresaId Int     @map("empresa_id")
+  nombre    String  @db.VarChar(255)
+  direccion String? @db.VarChar(500)
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  ventas  Venta[]
+
+  @@index([empresaId])
+  @@map("sucursales")
+}
+
+model Dispositivo {
+  id         Int             @id @default(autoincrement())
+  empresaId  Int             @map("empresa_id")
+  licenciaId Int             @map("licencia_id")
+  uuid       String          @unique @db.VarChar(36)
+  androidId  String?         @map("android_id") @db.VarChar(100)
+  nombre     String          @db.VarChar(255)
+  tipo       TipoDispositivo
+  fcmToken   String?         @map("fcm_token") @db.VarChar(500)
+  activo     Boolean         @default(true)
+  ultimoPing DateTime?       @map("ultimo_ping")
+
+  empresa  Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  licencia Licencia @relation(fields: [licenciaId], references: [id], onDelete: Cascade)
+  ventas   Venta[]
+  eventos  Evento[]
+
+  @@index([empresaId])
+  @@index([licenciaId])
+  @@map("dispositivos")
+}
+
+model Venta {
+  id              Int         @id @default(autoincrement())
+  empresaId       Int         @map("empresa_id")
+  sucursalId      Int?        @map("sucursal_id")
+  dispositivoId   Int         @map("dispositivo_id")
+  codigoOperacion String      @map("codigo_operacion") @db.VarChar(50)
+  monto           Decimal     @db.Decimal(10, 2)
+  estado          EstadoVenta @default(pendiente)
+  fechaCreacion   DateTime    @default(now()) @map("fecha_creacion")
+  fechaPago       DateTime?   @map("fecha_pago")
+
+  empresa     Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  sucursal    Sucursal?      @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
+  dispositivo Dispositivo    @relation(fields: [dispositivoId], references: [id], onDelete: Cascade)
+  pago        PagoDetectado?
+
+  @@unique([empresaId, codigoOperacion])
+  @@index([empresaId, estado, monto])
+  @@map("ventas")
+}
+
+model NotificacionDetectada {
+  id             Int      @id @default(autoincrement())
+  empresaId      Int      @map("empresa_id")
+  appOrigen      String   @map("app_origen") @db.VarChar(100)
+  titulo         String   @db.VarChar(255)
+  mensaje        String   @db.Text
+  monto          Decimal  @db.Decimal(10, 2)
+  remitente      String?  @db.VarChar(255)
+  fechaDetectada DateTime @default(now()) @map("fecha_detectada")
+
+  empresa Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  pago    PagoDetectado?
+
+  @@index([empresaId, monto])
+  @@map("notificaciones_detectadas")
+}
+
+model PagoDetectado {
+  id                Int      @id @default(autoincrement())
+  ventaId           Int      @unique @map("venta_id")
+  notificacionId    Int      @unique @map("notificacion_id")
+  monto             Decimal  @db.Decimal(10, 2)
+  fechaConfirmacion DateTime @default(now()) @map("fecha_confirmacion")
+
+  venta        Venta                 @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  notificacion NotificacionDetectada @relation(fields: [notificacionId], references: [id], onDelete: Cascade)
+
+  @@map("pagos_detectados")
+}
+
+model Evento {
+  id            Int      @id @default(autoincrement())
+  empresaId     Int      @map("empresa_id")
+  dispositivoId Int?     @map("dispositivo_id")
+  tipo          String   @db.VarChar(100)
+  descripcion   String   @db.Text
+  fecha         DateTime @default(now())
+
+  empresa     Empresa      @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  dispositivo Dispositivo? @relation(fields: [dispositivoId], references: [id], onDelete: SetNull)
+
+  @@index([empresaId])
+  @@map("eventos")
+}
